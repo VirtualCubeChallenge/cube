@@ -14,7 +14,7 @@
        cube（ワイヤーキューブ・ブルー）  camera（カメラ・ピンク）
        pause（一時停止ストップウォッチ・アンバー） plane（飛行機・グリーン）
        undo（戻る矢印・オレンジ）  trophy（トロフィー・金）  pumpkin（ジャック・オ・ランタン・オレンジ）
-       candle（ろうそく・あたたかい黄）
+       candle（ろうそく・あたたかい黄）  mochi（お団子・ほんのり桃色）
        spark（きらめき・シアン。未指定や不明な名前のとき）
 
    index.html の openNotice() が window.NoticeCards があるときだけ
@@ -213,6 +213,13 @@
       '<rect class="fl2" x="8.6" y="10.8" width="6.8" height="9.6" rx="1.2"/>' +
       '<path class="thin" d="M10.6 12.8v3.2M6 21h12"/>' +
       '<path class="thin" d="M4.6 6.2l1.4.8M19.4 6.2l-1.4.8M3.8 10.4h1.6M20.2 10.4h-1.6"/>' },
+    // お団子（1月のお餅キューブ）
+    mochi: { ac: '255,214,226', al: '#ffd3e0', svg:
+      '<path d="M4.2 19.8L19.8 4.2"/>' +
+      '<circle class="fl" cx="15.6" cy="8.4" r="3"/>' +
+      '<circle class="fl2" cx="12" cy="12" r="3"/>' +
+      '<circle class="fl" cx="8.4" cy="15.6" r="3"/>' +
+      '<path class="thin" d="M14.4 7.2c.4-.5 1-.8 1.6-.8M10.8 10.8c.4-.5 1-.8 1.6-.8M7.2 14.4c.4-.5 1-.8 1.6-.8"/>' },
     // きらめき（アイコン未指定のとき）
     spark: { ac: '0,243,255', al: '#00f3ff', svg:
       '<path class="fl" d="M12 2.8l2 6.4 6.4 2-6.4 2-2 6.4-2-6.4-6.4-2 6.4-2z"/>' +

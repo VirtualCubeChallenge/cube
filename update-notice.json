@@ -1,6 +1,19 @@
 {
-  "_note": "items は新しい順。新機能を足したら先頭に1件追加する。言語キーは ja/en/zh-CN/zh-TW/ko/es/id/ru/pt-BR の9つで、LANGS の code とそのまま一致する。無い言語は ja に落ちる（= ja だけは必ず書く）。guide は任意で、付けた項目にだけ「詳細→」ボタンが出る。 icon は任意で、お知らせ一覧のカードに出すネオン線画アイコンの名前（globe / bolt / cube / camera / pause / plane / undo / trophy / pumpkin / candle / spark。無い・不明なら spark）。中身は notice-cards.js の ICONS。 date が日本時間の今日より先の項目は、その日になるまで一覧にも更新バナーにも出ない（予約告知）。",
+  "_note": "items は新しい順。新機能を足したら先頭に1件追加する。言語キーは ja/en/zh-CN/zh-TW/ko/es/id/ru/pt-BR の9つで、LANGS の code とそのまま一致する。無い言語は ja に落ちる（= ja だけは必ず書く）。guide は任意で、付けた項目にだけ「詳細→」ボタンが出る。 icon は任意で、お知らせ一覧のカードに出すネオン線画アイコンの名前（globe / bolt / cube / camera / pause / plane / undo / trophy / pumpkin / candle / mochi / spark。無い・不明なら spark）。中身は notice-cards.js の ICONS。 date が日本時間の今日より先の項目は、その日になるまで一覧にも更新バナーにも出ない（予約告知）。",
   "items": [
+    {
+      "date": "2027-01-01",
+      "icon": "mochi",
+      "ja": "【アプデ情報】1月の世界ランキングは「お餅キューブ」！🍡\n回すたびにキューブがもちっと弾み、手数が増えるほど焼き餅・よもぎ餅…とお餅が変わっていきます。\nメニューの「🌍 世界ランキング」から挑戦してね！",
+      "en": "[Update] January's World Ranking is Mochi Cube! 🍡\nEvery turn makes the cube squish like mochi, and the more you turn, the more it changes: toasted, mugwort…\nTake it on from “🌍 World Ranking” in the menu!",
+      "zh-CN": "【更新情报】1月的世界排行榜是「年糕魔方」！🍡\n每转一下，魔方就像年糕一样软软弹一下；步数越多，会变成烤年糕、艾草年糕……\n快从菜单的「🌍 世界排行榜」来挑战吧！",
+      "zh-TW": "【更新情報】1月的世界排行榜是「年糕魔方」！🍡\n每轉一下，魔方就像年糕一樣軟軟彈一下；步數越多，會變成烤年糕、艾草年糕……\n快從選單的「🌍 世界排行榜」來挑戰吧！",
+      "ko": "【업데이트】1월 세계 랭킹은 ‘찹쌀떡 큐브’! 🍡\n돌릴 때마다 큐브가 떡처럼 말랑하게 튕기고, 수가 늘수록 구운 떡·쑥떡… 으로 변해 가요.\n메뉴의 ‘🌍 세계 랭킹’에서 도전해 보세요!",
+      "es": "[Novedades] ¡El Ranking mundial de enero es el Cubo mochi! 🍡\nCada giro hace que el cubo rebote blandito como un mochi, y cuantos más giros, más cambia: tostado, de artemisa…\n¡Atrévete desde «🌍 Ranking mundial» en el menú!",
+      "id": "[Pembaruan] Peringkat Dunia Januari: Kubus Mochi! 🍡\nSetiap putaran membuat kubus memantul empuk seperti mochi, dan makin banyak langkah makin berubah: mochi panggang, mochi yomogi…\nTantang dari “🌍 Peringkat Dunia” di menu!",
+      "ru": "[Обновление] В январе мировой рейтинг — в режиме «Куб-моти»! 🍡\nС каждым поворотом куб мягко пружинит, как моти, а чем больше ходов, тем сильнее он меняется: поджаристый, с полынью…\nИспытайте себя через «🌍 Мировой рейтинг» в меню!",
+      "pt-BR": "[Novidades] O Ranking mundial de janeiro é o Cubo mochi! 🍡\nA cada giro o cubo balança macio como mochi, e quanto mais giros, mais ele muda: tostado, de artemísia…\nEncare o desafio pelo “🌍 Ranking mundial” no menu!"
+    },
     {
       "date": "2026-12-01",
       "icon": "candle",
