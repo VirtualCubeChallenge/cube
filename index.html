@@ -1576,10 +1576,11 @@
   <!-- 12月の世界ランキング「真冬の停電モード」（回している間だけ明るい）。ranked.js より先に読む。
        この1行を消せば、停電モードの仕掛けがなくなる（その月はふつうのキューブで遊ぶことになる）。 -->
   <script src="blackout.js?v=20261118a"></script>
-  <script src="ranked.js?v=20261118a"></script>
+  <script src="mochi.js?v=20261216a"></script>
+  <script src="ranked.js?v=20261216a"></script>
   <!-- お知らせ一覧をカード型に（最新はハイライト、過去は小さなカード）。
        この1行を消せば、元の文字だけの一覧に戻る。 -->
-  <script src="notice-cards.js?v=20261118a"></script>
+  <script src="notice-cards.js?v=20261216a"></script>
   <!-- 自己ベスト画面をダッシュボードに（タブ ALL PB / SIZE / MOVES・ランクの輪・PBの推移）。
        この1行を消せば、元の自己ベスト画面に戻る。 -->
   <script src="records-dash.js?v=20261017a"></script>
@@ -5734,6 +5735,11 @@
       HalloweenFX.init({
         scene: scene, camera: camera, cubeGroup: cubeGroup, container: container, cubies: cubies
       });
+    }
+    // 1月の世界ランキング「お餅キューブ」（mochi.js）にも同じものを渡す。
+    // 渡すだけでは何もしない（ranked.js が Mochi.start() したときだけ動く）。
+    if (window.Mochi) {
+      Mochi.init({ THREE: THREE, scene: scene, camera: camera, cubeGroup: cubeGroup, cubies: cubies });
     }
 
     // --- Rotation Logic ---

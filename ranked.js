@@ -400,11 +400,19 @@
     'random-size': { icon: '🎲', name: 'rkModeRandomSize', desc: 'rkModeRandomSizeDesc' },
     // 2026年12月：回している間だけ明るい。止まると暗くなる（blackout.js）
     blackout: { icon: '🕯️', name: 'rkModeBlackout', desc: 'rkModeBlackoutDesc' },
+    // 2027年1月：回すたびにキューブがお餅のように弾み、手数で焼き色などが変わる（mochi.js）
+    mochi: { icon: '🍡', name: 'rkModeMochi', desc: 'rkModeMochiDesc' },
     normal: { icon: '🧊', name: 'rkModeNormal', desc: 'rkModeNormalDesc' }
   };
   // テスト用のサイト（本番 virtualcubechallenge.github.io 以外）だけ、記録なしで新しいモードを試せる
   const IS_TEST_SITE = !/(^|\.)virtualcubechallenge\.github\.io$/i.test(global.location && global.location.hostname || '');
   function modeInfo(id) { return MODES[id] || MODES.normal; }
+  // 演出を別ファイルに持つモード。どれも start({practice}) / turn(cfg) / stop({restored}) / isOn() / joke() / text(key) を持つ
+  const MODE_FX = {
+    blackout: { get: function () { return global.Blackout; }, tryKey: 'boTry', doneKey: 'boPracticeDone' },
+    mochi: { get: function () { return global.Mochi; }, tryKey: 'moTry', doneKey: 'moPracticeDone' }
+  };
+  function modeFx(id) { const f = MODE_FX[id]; return f ? f.get() || null : null; }
   function monthLabel(season) {
     const m = /^(\d{4})-(\d{2})$/.exec(season || '');
     if (!m) return season || '';
@@ -437,30 +445,44 @@
   function resetModeEffects() {
     const b = global.__rankedBridge;
     if (b && typeof b.setZoom === 'function') b.setZoom(null);
-    if (playMode === 'blackout' && global.Blackout && !boPractice) global.Blackout.stop();
+    const fx = modeFx(playMode);
+    if (fx && !practiceMode) fx.stop();
     playMode = 'normal';
   }
   // 記録画面に出すため、提出したときのモードを覚えておく
   let lastMode = 'normal';
 
-  /* 停電モードの試し遊び（テスト用のサイトだけ。サーバーには何も送らない）。
-     ふつうのシャッフルをして、そのソルブのあいだだけ暗くする。揃えるか、崩す・中断すると終わる */
-  let boPractice = false;
-  function startBlackoutPractice() {
-    if (state !== 'idle' || !global.Blackout) return;
+  /* 月ごとのモードの試し遊び（テスト用のサイトだけ。サーバーには何も送らない）。
+     ふつうのシャッフルをして、そのソルブのあいだだけ演出をつける。揃えるか、崩す・中断すると終わる
+     停電モード（blackout）・お餅キューブ（mochi）のどちらも同じ流れ */
+  let practiceMode = null;
+  function startPractice(mode) {
+    const fx = modeFx(mode);
+    if (state !== 'idle' || !fx) return;
     const bridge = global.__rankedBridge;
     if (!bridge || typeof bridge.scramble !== 'function') return;
+    endPractice(false);
     closeOverlay();
     hideResult();
     applying = true;
     try { bridge.scramble(); } finally { applying = false; }
-    boPractice = true;
-    global.Blackout.start({ practice: true });
+    practiceMode = mode;
+    fx.start({ practice: true });
   }
-  function endBlackoutPractice(restored) {
-    if (!boPractice) return;
-    boPractice = false;
-    if (global.Blackout) global.Blackout.stop({ restored: !!restored });
+  function endPractice(restored) {
+    if (!practiceMode) return;
+    const fx = modeFx(practiceMode);
+    practiceMode = null;
+    if (fx) fx.stop({ restored: !!restored });
+  }
+  // テスト用のサイトでは ?mochi=1 / ?blackout=1 を付けて開くと、すぐ試し遊びが始まる（本番では何もしない）
+  if (IS_TEST_SITE) {
+    global.addEventListener('load', function () {
+      let q = null;
+      try { q = new URLSearchParams(global.location.search); } catch (e) { return; }
+      const mode = q.get('mochi') === '1' ? 'mochi' : q.get('blackout') === '1' ? 'blackout' : null;
+      if (mode) setTimeout(function () { startPractice(mode); }, 1500);
+    });
   }
 
   function rulesHtml() {
@@ -523,7 +545,7 @@
         '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12"/></svg></button>' +
       '<div class="rk-res-time">' + esc(fmtTime(r.timeMs)) + '</div>' + sub +
       // 停電モードの回は、12月らしい一言を添える
-      ((r.mode || lastMode) === 'blackout' && global.Blackout ? '<p class="rk-res-joke">🕯️ ' + esc(global.Blackout.joke()) + '</p>' : '') +
+      (modeFx(r.mode || lastMode) ? '<p class="rk-res-joke">' + modeInfo(r.mode || lastMode).icon + ' ' + esc(modeFx(r.mode || lastMode).joke()) + '</p>' : '') +
       '<button type="button" class="rk-res-btn view" data-act="view">' + esc(tx('rkViewRanking')) + '</button>' +
       '<button type="button" class="rk-res-btn retry" data-act="retry">' + esc(tx('rkRetry')) + '</button>';
     // 出てくる場所は6通りから毎回ランダム（前回と同じにはしない）
@@ -640,7 +662,7 @@
 
   function startRanked() {
     if (state !== 'idle' || !me) return;
-    endBlackoutPractice(false);
+    endPractice(false);
     hideResult();
     const bridge = global.__rankedBridge;
     if (!bridge || typeof bridge.scramble !== 'function') { toast(esc(tx('rkErrOffline'))); return; }
@@ -671,7 +693,8 @@
       lastT = 0;
       playMode = MODES[r.mode] ? r.mode : 'normal';
       // 停電モード：インスペクション中は明るいまま。1手目から「止まると暗くなる」
-      if (playMode === 'blackout' && global.Blackout) global.Blackout.start();
+      // お餅キューブ：インスペクション中から白餅。1手ごとにもちっ
+      if (modeFx(playMode)) modeFx(playMode).start();
       state = 'inspecting';
       document.body.classList.add('rk-on');
       inspectEnd = Date.now() + (r.inspectionMs || INSPECTION_MS);
@@ -683,8 +706,8 @@
 
   function submit(ms) {
     lastMode = playMode;
-    // 揃えた：停電モードなら「電気が戻った」演出で明るくする
-    if (playMode === 'blackout' && global.Blackout) global.Blackout.stop({ restored: true });
+    // 揃えた：停電モードなら「電気が戻った」演出で明るくする。お餅キューブは元のキューブに戻す
+    if (modeFx(playMode)) modeFx(playMode).stop({ restored: true });
     resetModeEffects();
     state = 'submitting';
     hud(false);
@@ -740,8 +763,8 @@
   // index.html から呼ばれる受け口
   global.RankedHook = {
     onTurn: function (cfg, t) {
-      // 停電モード：1手ごとに明かりを戻す（ランク戦でも、テスト用の試し遊びでも）
-      if (global.Blackout && global.Blackout.isOn()) global.Blackout.turn();
+      // 停電モード：1手ごとに明かりを戻す。お餅キューブ：1手ごとにもちっ（ランク戦でも、テスト用の試し遊びでも）
+      Object.keys(MODE_FX).forEach(function (id) { const fx = modeFx(id); if (fx && fx.isOn()) fx.turn(cfg); });
       if (state !== 'inspecting' && state !== 'solving') return;
       if (state === 'inspecting') {
         state = 'solving';
@@ -761,11 +784,12 @@
       applyModeOnTurn();
     },
     onSolved: function (ms, usedAssist) {
-      if (boPractice) {
-        endBlackoutPractice(true);
-        const j = global.Blackout ? global.Blackout.joke() : '';
-        toast('<span class="rk-t-big">🕯️ ' + esc(fmtTime(ms)) + '</span>' + esc(j) +
-          '<br><small style="opacity:.7">' + esc(global.Blackout ? global.Blackout.text('boPracticeDone') : '') + '</small>', 7000);
+      if (practiceMode) {
+        const pm = practiceMode, fx = modeFx(pm);
+        endPractice(true);
+        const j = fx ? fx.joke() : '';
+        toast('<span class="rk-t-big">' + modeInfo(pm).icon + ' ' + esc(fmtTime(ms)) + '</span>' + esc(j) +
+          '<br><small style="opacity:.7">' + esc(fx ? fx.text(MODE_FX[pm].doneKey) : '') + '</small>', 7000);
         return;
       }
       if (state !== 'solving') return;
@@ -773,11 +797,11 @@
       if (!moves.length) { invalidate('rkErrTime'); return; }
       submit(ms);
     },
-    onPause: function () { endBlackoutPractice(false); invalidate('rkPaused'); },
-    onAbort: function () { if (!applying) { endBlackoutPractice(false); invalidate('rkCancelled'); } }
+    onPause: function () { endPractice(false); invalidate('rkPaused'); },
+    onAbort: function () { if (!applying) { endPractice(false); invalidate('rkCancelled'); } }
   };
   // シャッフル・リセットは resetTimer() を通るが、念のためイベントでも拾う
-  global.addEventListener('cube-reset', function () { if (!applying) { endBlackoutPractice(false); invalidate('rkCancelled'); } });
+  global.addEventListener('cube-reset', function () { if (!applying) { endPractice(false); invalidate('rkCancelled'); } });
 
   /* ------------------------------------------------------------ 画面 -- */
   let view = 'home';
@@ -903,7 +927,10 @@
         (isPast
           ? '<p class="rk-ended">' + esc(tx('rkSeasonEndedNote')) + '</p>'
           : '<button type="button" class="rk-btn go" id="rk-start"' + (state !== 'idle' ? ' disabled' : '') + '>' + esc(tx('rkStart')) + '</button>' +
-            (IS_TEST_SITE && global.Blackout ? '<button type="button" class="rk-btn sub rk-bo-try" id="rk-bo-try">' + esc(tx('boTry')) + '</button>' : '') +
+            (IS_TEST_SITE ? Object.keys(MODE_FX).map(function (id) {
+              const fx = modeFx(id);
+              return fx ? '<button type="button" class="rk-btn sub rk-bo-try" id="rk-try-' + id + '">' + esc(fx.text(MODE_FX[id].tryKey)) + '</button>' : '';
+            }).join('') : '') +
             rulesHtml()) + '</div>';
 
       html += '<div class="rk-card"><p class="rk-sec"><span>TOP ' + TOP_N + '</span><span>' +
@@ -950,7 +977,7 @@
     const input = $('rk-nick');
     if (input) input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitNickname(); } });
     on('rk-start', startRanked);
-    on('rk-bo-try', startBlackoutPractice);
+    Object.keys(MODE_FX).forEach(function (id) { on('rk-try-' + id, function () { startPractice(id); }); });
     on('rk-rename', function () { view = 'rename'; render(); });
     on('rk-xshare', shareX);
     const sz = document.querySelector('#rk-overlay .rk-seasons');
