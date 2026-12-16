@@ -14,7 +14,7 @@
          白餅 → 焼き餅 → よもぎ餅 → 紅白餅 → ネオン餅（ほんのり発光）
        焼き餅のあいだは焼き目がつき、てっぺんがどんどんぷくーっとふくらんで、泡もはじける。
        手を止めると、ゆっくりしぼむ。
-     ・左上に今のお餅の名前。始まるときに1月らしい一言。
+     ・画面の札（左上のお餅の名前・始まりの一言）は出さない。お餅の見た目だけで伝える。
 
    しくみ
      ・★ 元のマス（cubies）の材質・形・位置には触らない。揃った判定 isCubeSolved が材質の色を、
@@ -919,12 +919,8 @@
         if (on) updateUniforms();
       };
     }
-    buildDom();
-    showStage(false);
-    els.say.innerHTML = '<b>' + (practice ? 'TEST · ' : '') + 'JANUARY · MOCHI</b>' +
-      String(tx('moStart' + (1 + Math.floor(Math.random() * 3)))).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; });
-    void els.say.offsetWidth;
-    els.say.classList.add('on');
+    // 画面の札（始まりの一言・左上のお餅の名前）は出さない（ユーザーの判断。12/16）。
+    // 出したくなったら buildDom(); showStage(false); と、els.say に moStart1〜3 を入れる処理を戻す
     SND.start();
     t0 = performance.now();
     lastNow = 0;
