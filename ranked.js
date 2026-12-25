@@ -994,7 +994,10 @@
     if (list) list.addEventListener('click', function (e) {
       const b = e.target.closest('.rk-rp-btn');
       if (!b || !global.RankedReplay) return;
-      global.RankedReplay.open({ rank: parseInt(b.getAttribute('data-rank'), 10), season: (board && board.season) || viewSeason, api: api, tx: tx, fmt: listTime });
+      const rpSeason = (board && board.season) || viewSeason;
+      // そのシーズンのモード（お餅キューブの月は、再生もお餅の形で見せる）
+      global.RankedReplay.open({ rank: parseInt(b.getAttribute('data-rank'), 10), season: rpSeason,
+        mode: (board && board.mode) || modeOfList(rpSeason) || currentMode, api: api, tx: tx, fmt: listTime });
     });
   }
 

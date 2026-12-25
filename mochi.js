@@ -398,10 +398,11 @@
     'moNW = normalize(moNW / moS);',
     'transformedNormal = normalize(mat3(viewMatrix) * moNW);'
   ].join('\n');
-  function warpMat(params, isCore) {
+  function warpMat(params, isCore) { return warpMatWith(U, params, isCore); }
+  function warpMatWith(UU, params, isCore) {
     const m = new T.MeshLambertMaterial(params);
     m.onBeforeCompile = function (sh) {
-      Object.keys(U).forEach(function (k) { sh.uniforms[k] = U[k]; });
+      Object.keys(UU).forEach(function (k) { sh.uniforms[k] = UU[k]; });
       sh.vertexShader = (isCore ? '#define MOCHI_CORE\n' : '') + GLSL_HEAD + '\n' +
         sh.vertexShader.replace('#include <project_vertex>', GLSL_PROJECT);
     };
@@ -974,7 +975,40 @@
     return !!(opts && opts.restored && wasOn);
   }
 
+  /* ============================================== 解き方の再生（ranked-replay.js）用 == */
+  // 再生画面は別の three.js の画面なので、変形の値（uniform）を別に持つ。形・模様は共有する
+  function replayKit(TT) {
+    T = T || TT || global.THREE;
+    if (!T) return null;
+    const UU = {
+      uCube: { value: new T.Matrix4() }, uCubeInv: { value: new T.Matrix4() },
+      uCenter: { value: new T.Vector3() }, uK: { value: 1 },
+      uBall: { value: 1.5 * CFG.BALL }, uSt: { value: new T.Vector3(CFG.SIDE, CFG.TOP, CFG.SIDE) }, uBot: { value: CFG.BOTTOM }
+    };
+    if (!pieceGeo) pieceGeo = roundBox(CFG.PIECE_ROUND, CFG.PIECE_SIZE, 6);
+    if (!coreGeo) coreGeo = new T.SphereGeometry(1, 40, 28);
+    if (!rimTex) rimTex = buildRim();
+    if (!toastTex) toastTex = buildToast();
+    return {
+      CFG: CFG, STAGES: STAGES,
+      pieceGeo: pieceGeo, coreGeo: coreGeo, rimTex: rimTex, toastTex: toastTex,   // 共有。再生画面を閉じても dispose しない
+      mat: function (params, isCore) { return warpMatWith(UU, params, isCore); },
+      // 描く前に呼ぶ。group = キューブ全体の入れ物（再生画面の root）、k = 変形の度合い、puff = 焼き餅のふくらみ
+      update: function (group, k, puff) {
+        group.updateMatrixWorld(true);
+        UU.uCube.value.copy(group.matrixWorld);
+        UU.uCubeInv.value.copy(group.matrixWorld).invert();
+        UU.uCenter.value.setFromMatrixPosition(group.matrixWorld);
+        UU.uK.value = k;
+        UU.uBall.value = 1.5 * CFG.BALL;
+        UU.uSt.value.set(CFG.SIDE, CFG.TOP + (puff || 0), CFG.SIDE);
+        UU.uBot.value = CFG.BOTTOM;
+      }
+    };
+  }
+
   global.Mochi = {
+    replayKit: replayKit,
     init: init,
     start: start,
     turn: turn,

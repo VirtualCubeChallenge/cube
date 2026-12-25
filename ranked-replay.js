@@ -154,10 +154,12 @@
   }
 
   /* ------------------------------------------------ 3Dキューブ -- */
-  function makeView(container, colorList) {
+  function makeView(container, colorList, mode) {
     const COL = pickColors(colorList);
     const THREE = global.THREE;
     if (!THREE) return null;
+    // お餅キューブの月の記録は、再生もお餅の形で見せる（mochi.js の部品を借りる）
+    const MO = mode === 'mochi' && global.Mochi && global.Mochi.replayKit ? global.Mochi.replayKit(THREE) : null;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
     container.appendChild(renderer.domElement);
@@ -174,8 +176,8 @@
     root.rotation.y = -0.68;
     scene.add(root);
 
-    const coreGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
-    const coreMat = new THREE.MeshLambertMaterial({ color: COL[6] });
+    const coreGeo = MO ? MO.pieceGeo : new THREE.BoxGeometry(0.98, 0.98, 0.98);
+    const coreMat = MO ? MO.mat({ color: MO.STAGES[0].body[0] }, false) : new THREE.MeshLambertMaterial({ color: COL[6] });
     const cores = [];
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
       const m = new THREE.Mesh(coreGeo, coreMat);
@@ -184,15 +186,27 @@
       root.add(m);
       cores.push(m);
     }
-    const stGeo = new THREE.PlaneGeometry(0.93, 0.93);   // 黒い縁が細く見える大きさ
-    const mats = COL.slice(0, 6).map(function (c) { return new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }); });
+    // お餅のときは、ステッカーを細かく分割して（お餅のふくらみに沿って曲がるように）、ふちの模様をつける
+    const stGeo = MO ? new THREE.PlaneGeometry(MO.CFG.STICKER, MO.CFG.STICKER, 8, 8) : new THREE.PlaneGeometry(0.93, 0.93);   // 黒い縁が細く見える大きさ
+    const mats = COL.slice(0, 6).map(function (c) {
+      return MO ? MO.mat({ color: c, map: MO.rimTex, side: THREE.DoubleSide }, false) : new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
+    });
+    // お餅の切れ目から見える中身
+    let moCore = null;
+    if (MO) {
+      moCore = new THREE.Mesh(MO.coreGeo, MO.mat({ color: new THREE.Color(MO.STAGES[0].body[0]).multiplyScalar(MO.CFG.CORE_SHADE) }, true));
+      moCore.scale.setScalar(1.5 * MO.CFG.BALL * 0.955);
+      moCore.frustumCulled = false;
+      root.add(moCore);
+    }
+    const ST_OFF = MO ? MO.CFG.PIECE_SIZE / 2 + 0.006 : 0.495;
     let model = solvedStickers();
     const stickers = model.map(function (s) { const m = new THREE.Mesh(stGeo, mats[s.c]); root.add(m); return m; });
     const Z = new THREE.Vector3(0, 0, 1), tmp = new THREE.Vector3();
     function place() {
       for (let i = 0; i < model.length; i++) {
         const s = model[i], m = stickers[i];
-        m.position.set(s.p[0] + s.n[0] * 0.495, s.p[1] + s.n[1] * 0.495, s.p[2] + s.n[2] * 0.495);
+        m.position.set(s.p[0] + s.n[0] * ST_OFF, s.p[1] + s.n[1] * ST_OFF, s.p[2] + s.n[2] * ST_OFF);
         m.quaternion.setFromUnitVectors(Z, tmp.set(s.n[0], s.n[1], s.n[2]));
       }
       cores.forEach(function (c) { c.position.set(c.userData.p[0], c.userData.p[1], c.userData.p[2]); c.rotation.set(0, 0, 0); });
@@ -220,6 +234,7 @@
       model.forEach(function (s, i) { if (layers.indexOf(s.p[axis]) >= 0) members.push(stickers[i]); });
       cores.forEach(function (c) { if (layers.indexOf(c.userData.p[axis]) >= 0) members.push(c); });
       members.forEach(function (o) { pivot.attach(o); });
+      if (MO) moKick(axis, layers.length);
       anim = { pivot: pivot, members: members, axis: axis, mask: mask, dir: dir, t0: performance.now(), ms: Math.max(40, ms), done: done };
     }
     function resize() {
@@ -242,8 +257,72 @@
         if (k >= 1) finishAnim();
       }
       spinTick();
+      if (MO && moTick()) dirty = true;
       if (dirty) { renderer.render(scene, camera); dirty = false; }
     }
+
+    /* ---- お餅キューブ（MO があるときだけ） ----
+       ・開いたとき、立方体から「もっちーん」とお餅に変わる
+       ・1手ごとに「もちっ」とつぶれて「ぷるん」と戻る
+       ・何手目かで、ゲームと同じお餅に変わる（白餅 → 焼き餅 → よもぎ餅 → 紅白餅 → ネオン餅。18手ごと）
+       ・焼き餅のあいだは焼き目と、てっぺんのふくらみ */
+    const moSp = [0, 0, 0], moSv = [0, 0, 0];
+    let moT0 = performance.now(), moLast = 0, moStage = -1, moPuff = 0, moPuffShown = 0, moMoves = 0;
+    const moTmp = MO ? new THREE.Color() : null;
+    function moReduced() { return !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    function moKick(axis, nLayers) {
+      if (moReduced()) return;
+      const C = MO.CFG, w = 2 * Math.PI * C.SPRING_HZ, kick = nLayers > 1 ? 1.25 : 1;
+      for (let i = 0; i < 3; i++) moSv[i] += (i === axis ? -C.SQUASH : C.BULGE) * kick * w;
+    }
+    function moSetStage(st) {
+      if (st === moStage) return;
+      moStage = st;
+      const S = MO.STAGES[st];
+      coreMat.color.setHex(S.body[0]);
+      coreMat.emissive.setHex(0).lerp(coreMat.color, S.glow * 0.25);
+      const wantMap = S.toast ? MO.toastTex[0] : null;
+      if (coreMat.map !== wantMap) { coreMat.map = wantMap; coreMat.needsUpdate = true; }
+      mats.forEach(function (m, i) {
+        m.color.set(COL[i]).lerp(moTmp.setHex(S.tint), S.k);
+        if (S.glow) m.emissive.set(COL[i]).multiplyScalar(S.glow); else m.emissive.setHex(0);
+      });
+      if (moCore) moCore.material.color.setHex(S.body[0]).multiplyScalar(MO.CFG.CORE_SHADE);
+    }
+    // 何手目まで進んだか（ゲームと同じ18手ごとの移り変わり・焼き餅のふくらみ）
+    function moSetMoves(k) {
+      const C = MO.CFG;
+      const st = Math.floor(k / C.STAGE_MOVES) % MO.STAGES.length;
+      moSetStage(st);
+      // 焼き餅の区間に入ってからの手数ぶん、てっぺんがふくらむ
+      moPuff = MO.STAGES[st].toast ? Math.min(C.PUFF_TOP, (k - Math.floor(k / C.STAGE_MOVES) * C.STAGE_MOVES + 1) * C.PUFF_PER_TURN) : 0;
+      moMoves = k;
+      dirty = true;
+    }
+    function moTick() {
+      const now = performance.now();
+      const dt = moLast ? Math.min(0.1, (now - moLast) / 1000) : 0;
+      moLast = now;
+      const C = MO.CFG, R = moReduced();
+      const u = Math.min(1, (now - moT0) / (R ? 1 : C.MORPH_MS)), back = 1.70158;
+      const k = R ? 1 : Math.max(0, 1 + (back + 1) * Math.pow(u - 1, 3) + back * Math.pow(u - 1, 2));
+      moPuffShown += (moPuff - moPuffShown) * Math.min(1, dt * 3);
+      const w = 2 * Math.PI * C.SPRING_HZ, z = C.DAMPING;
+      let left = dt, moving = u < 1 || Math.abs(moPuff - moPuffShown) > 0.002;
+      while (left > 0) {
+        const h = Math.min(left, 1 / 120);
+        for (let a = 0; a < 3; a++) {
+          moSv[a] += (-w * w * moSp[a] - 2 * z * w * moSv[a]) * h;
+          moSp[a] = Math.max(-C.MAX_WOBBLE, Math.min(C.MAX_WOBBLE, moSp[a] + moSv[a] * h));
+        }
+        left -= h;
+      }
+      for (let a = 0; a < 3; a++) if (Math.abs(moSp[a]) > 0.0005 || Math.abs(moSv[a]) > 0.005) moving = true;
+      root.scale.set(1 + moSp[0], 1 + moSp[1], 1 + moSp[2]);
+      MO.update(root, k, moPuffShown);
+      return moving;
+    }
+    if (MO) { moSetMoves(0); MO.update(root, 0, 0); }
 
     // ドラッグで向きを変える
     let drag = null;
@@ -289,10 +368,14 @@
     const view = {
       resetView: function () { spin = null; ori.identity(); applyOri(); },
       setModel: setModel, turn: turn, finishAnim: finishAnim, resize: resize, busy: function () { return !!anim; },
+      setMoves: function (k) { if (MO) moSetMoves(k); },
       dispose: function () {
         alive = false;
         cancelAnimationFrame(raf);
-        coreGeo.dispose(); stGeo.dispose(); coreMat.dispose(); mats.forEach(function (m) { m.dispose(); });
+        // お餅の形と模様は mochi.js と共有なので、ここでは捨てない
+        if (!MO) coreGeo.dispose();
+        stGeo.dispose(); coreMat.dispose(); mats.forEach(function (m) { m.dispose(); });
+        if (moCore) moCore.material.dispose();
         renderer.dispose();
         try { renderer.forceContextLoss(); } catch (e) {}
       }
@@ -387,7 +470,7 @@
               '<i>' + ((m[3] - t0) / 1000).toFixed(2) + '</i></button></li>';
           }).join('') + '</ol></div>';
       wrap.querySelector('.rp-close').addEventListener('click', close);
-      c.view = makeView(wrap.querySelector('.rp-stage'), r.colors);
+      c.view = makeView(wrap.querySelector('.rp-stage'), r.colors, r.mode || opts.mode);
       if (!c.view) { wrap.querySelector('.rp-stage').innerHTML = '<div class="rp-msg">3D ×</div>'; }
       else c.view.onDrag = function () { const h = wrap.querySelector('.rp-hint'); if (h) h.style.opacity = '0'; };
       const home = wrap.querySelector('.rp-home');
@@ -441,7 +524,7 @@
     }
     function jump(k) {
       c.i = Math.max(0, Math.min(c.moves.length, k));
-      if (c.view) c.view.setModel(stateAt(c.i));
+      if (c.view) { c.view.setModel(stateAt(c.i)); c.view.setMoves(c.i); }
       show();
     }
     function step(d, ms) {
@@ -450,12 +533,12 @@
         const m = c.moves[c.i];
         c.i++;
         show();
-        if (c.view) c.view.turn(m[0], m[1], m[2], ms || 170);
+        if (c.view) { c.view.turn(m[0], m[1], m[2], ms || 170); c.view.setMoves(c.i); }
       } else if (d < 0 && c.i > 0) {
         c.i--;
         const m = c.moves[c.i];
         show();
-        if (c.view) c.view.turn(m[0], m[1], -m[2], ms || 170);
+        if (c.view) { c.view.turn(m[0], m[1], -m[2], ms || 170); c.view.setMoves(c.i); }
       }
     }
     // 実際のタイムどおりに再生
