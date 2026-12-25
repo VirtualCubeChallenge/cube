@@ -10,6 +10,10 @@
      ・1手回すと、回した列とその隣のあいだに、お餅が「みょーん」と糸を引いて伸び、
        伸びきると「ぷちっ」と切れる。
      ・1手ごとにお餅全体が「もちっ」とつぶれて、少し遅れて「ぷるん」と戻る（バネ）。
+     ・1手ごとに杵（きね）がドン！とつく（mochi-kine.js。杵・臼・飛び散るお餅・衝撃波・音はそちら）。
+       お餅のへこみ・盛り上がり・波・杵にくっついて伸びる形は、このファイルのシェーダーで描く。
+       杵の通り道が画面に入るよう、そのあいだだけカメラを少し引いて下にずらす（fitCamera）。
+       mochi-kine.js を読み込まなければ、杵なしのお餅キューブに戻る。
      ・手数が増えるほど、お餅が変わる（CFG.STAGE_MOVES 手ごと。最後まで行ったら最初へ）
          白餅 → 焼き餅 → よもぎ餅 → 紅白餅 → ネオン餅（ほんのり発光）
        焼き餅のあいだは焼き目がつき、てっぺんがどんどんぷくーっとふくらんで、泡もはじける。
@@ -205,6 +209,12 @@
     SPRING_HZ: 2.6,
     DAMPING: 0.3,
     MAX_WOBBLE: 0.16,
+    // --- 餅つき（杵そのものの設定は mochi-kine.js の CFG） ---
+    KINE: true,          // 1手ごとに杵でつく
+    HEAD_ROOM: 0.22,     // 杵が見えるように、お餅の上にあけておく高さ（表示領域の高さに対して）
+    FOOT_ROOM: 0.085,    // 臼が見えるように、下にあけておく高さ
+    TURN_WOBBLE: 0.45,   // 杵があるときの、回した向きへの揺れの強さ（0〜1。つぶれは杵が受け持つ）
+    BODY_LIGHT: 0.8,     // お餅の明るさ（1 だと光が飛んで、丸みが見えない）
     // --- みょーん（伸びるお餅の糸） ---
     STRANDS: 3,          // 1手で伸びる糸の数（境目1つあたり）
     STRAND_R: 0.09,      // 糸の太さ（伸び始め）
@@ -327,7 +337,7 @@
 
 
   /* ======================================================= three.js の部品 == */
-  let T = null, scene = null, camera = null, cubeGroup = null, cubies = null;
+  let T = null, scene = null, camera = null, cubeGroup = null, cubies = null, applyView = null;
   function init(opts) {
     opts = opts || {};
     T = opts.THREE || global.THREE || null;
@@ -335,6 +345,7 @@
     camera = opts.camera || null;
     cubeGroup = opts.cubeGroup || null;
     cubies = opts.cubies || null;
+    applyView = opts.applyView || null;
   }
   function ready() { return !!(T && cubeGroup && cubies); }
 
@@ -350,6 +361,7 @@
   let bubbles = [];
   let els = null;
   let prevSceneHook = null;
+  let kine = null, viewK = 0;               // 杵（mochi-kine.js）と、カメラの引き具合（0〜1）
   const AX = { x: 0, y: 1, z: 2 };
 
   /* ===================================================== お餅への変形 == */
@@ -361,10 +373,29 @@
       uCenter: { value: new T.Vector3() }, uK: { value: 0 },
       uBall: { value: 1.5 * CFG.BALL }, uSt: { value: new T.Vector3(1, 1, 1) }, uBot: { value: 1 }
     };
+    addPound(U);
+  }
+  // 餅つきの変形に使う値（杵の位置・へこみ・波・揺れ・影）
+  function addPound(UU) {
+    UU.uHit = { value: new T.Vector4(0, 0, 0, 0) };    // x,z=つく場所、y=てっぺんの高さ、w=杵の影の濃さ
+    UU.uDent = { value: new T.Vector2(0, 0.6) };       // へこみの深さ（マイナスなら引っぱられて伸びる）、広さ
+    UU.uRip = { value: new T.Vector2(9, 0) };          // 波：ついてからの秒、強さ
+    UU.uShk = { value: new T.Vector3() };              // 揺れ
+  }
+  function setPound(UU, o, topY) {
+    UU.uHit.value.set(o.hit.x, topY, o.hit.z, o.shadow);
+    UU.uDent.value.set(o.dent, o.dentR);
+    UU.uRip.value.set(o.ripT, o.ripA);
+    UU.uShk.value.copy(o.shake);
   }
   const GLSL_HEAD = [
     'uniform mat4 uCube; uniform mat4 uCubeInv; uniform vec3 uCenter; uniform float uK; uniform float uBall;',
     'uniform vec3 uSt; uniform float uBot;',
+    'uniform vec4 uHit; uniform vec2 uDent; uniform vec2 uRip; uniform vec3 uShk; varying float vMoSh;',
+    // 杵のへこみ（ふちは盛り上がる）／杵にくっついて持ち上がる山。r=つく場所からの横の距離
+    'float moDent(float r){ float q = r / uDent.y;',
+    '  if (uDent.x >= 0.0) return -uDent.x * exp(-q*q*q*q) + uDent.x * 0.34 * exp(-pow((q - 1.55) / 0.42, 2.0));',
+    '  return -uDent.x * exp(-pow(q, 1.35) * 1.5); }',
     // 立方体 [-1,1]^3 を球へ写す（面の真ん中は動かさず、角を内側へ寄せる）
     'vec3 moBall(vec3 p){ vec3 q=p*p; return vec3(',
     '  p.x*sqrt(max(0.0,1.0-q.y*0.5-q.z*0.5+q.y*q.z/3.0)),',
@@ -385,6 +416,17 @@
     'vec3 moD = moW2.xyz - uCenter;',
     'vec3 moS = mix(vec3(1.0), vec3(uSt.x, moD.y > 0.0 ? uSt.y : uBot, uSt.z), uK);',
     'moW2.xyz = uCenter + moD * moS;',
+    'vec2 moH = moW2.xz - uHit.xz; float moR = length(moH); vec2 moHd = moH / max(moR, 1e-4);',
+    'float moUp = smoothstep(0.15, 1.3, moW2.y - uCenter.y) * uK;',
+    // つく所の下の表面は、丸みごと平らに押される
+    'float moRise = moDent(moR);',
+    'float moSl = (moDent(moR + 0.05) - moDent(max(0.0, moR - 0.05))) / 0.1;',
+    // 表面を伝わる波
+    'float moDs = moR + max(0.0, uHit.y - moW2.y) * 0.75; float moPh = moDs - uRip.x * 9.0;',
+    'float moWv = uRip.y * exp(-uRip.x * 5.5) * exp(-moPh * moPh * 1.6) * cos(moPh * 4.5) * uK;',
+    'vec3 moOut = normalize(moW2.xyz - uCenter + vec3(1e-5));',
+    'vMoSh = clamp(uHit.w * exp(-moR * moR * 1.7) * moUp + max(0.0, uDent.x) * 0.55 * exp(-pow(moR / uDent.y, 4.0)) * moUp, 0.0, 0.75);',
+    'moW2.y += moRise * moUp; moW2.xyz += moOut * moWv + uShk;',
     'vec4 mvPosition = viewMatrix * moW2;',
     'gl_Position = projectionMatrix * mvPosition;',
     // 光の当たり方：元の面の向きと、ふくらんだお餅の表面の向きを混ぜる（つるんと丸く見える）
@@ -396,17 +438,29 @@
     '#endif',
     'vec3 moNW = normalize(mat3(uCube) * moNB);',
     'moNW = normalize(moNW / moS);',
-    'transformedNormal = normalize(mat3(viewMatrix) * moNW);'
+    'moNW = normalize(moNW + vec3(-moSl * moHd.x, 0.0, -moSl * moHd.y) * moUp * 0.8 - moOut * moWv * 2.0);',
+    'transformedNormal = normalize(mat3(viewMatrix) * moNW);',
+    'vNormal = transformedNormal;'
   ].join('\n');
-  function warpMat(params, isCore) { return warpMatWith(U, params, isCore); }
-  function warpMatWith(UU, params, isCore) {
-    const m = new T.MeshLambertMaterial(params);
+  // kind: 'core'（切れ目から見える中身）/ 'body'（お餅）/ 'patch'（ステッカー）
+  // 光は1ピクセルごとに計算して、つきたてのしっとりしたツヤを出す。お餅は、ふちが光を通して明るく見えるようにする
+  function warpMat(params, kind) { return warpMatWith(U, params, kind); }
+  function warpMatWith(UU, params, kind) {
+    const sticker = kind === 'patch';
+    const m = new T.MeshPhongMaterial(Object.assign({ specular: sticker ? 0x2a2a2a : 0x34312b, shininess: sticker ? 60 : 30 }, params));
+    // ステッカーのすぐ下のお餅が、点々に透けて見えないように、奥行きを少しだけ手前にする
+    if (sticker) { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -6; }
     m.onBeforeCompile = function (sh) {
       Object.keys(UU).forEach(function (k) { sh.uniforms[k] = UU[k]; });
-      sh.vertexShader = (isCore ? '#define MOCHI_CORE\n' : '') + GLSL_HEAD + '\n' +
+      sh.vertexShader = (kind === 'core' ? '#define MOCHI_CORE\n' : '') + GLSL_HEAD + '\n' +
         sh.vertexShader.replace('#include <project_vertex>', GLSL_PROJECT);
+      sh.fragmentShader = 'varying float vMoSh;\n' + sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= ' + (sticker ? '1.0' : CFG.BODY_LIGHT.toFixed(3)) + ' * (1.0 - vMoSh);')
+        .replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', (sticker ? '' :
+          'float moRim = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.93, 0.82) * moRim * 0.42 + diffuseColor.rgb * vec3(0.13, 0.095, 0.05);') +
+          ' gl_FragColor = vec4( outgoingLight, diffuseColor.a );');
     };
-    m.customProgramCacheKey = function () { return isCore ? 'mochi-core' : 'mochi'; };
+    m.customProgramCacheKey = function () { return 'mochi-' + (kind || 'body'); };
     return m;
   }
   // 糸の両端用：シェーダーと同じ計算を JS で（世界の座標 → お餅の上の世界の座標）
@@ -426,7 +480,12 @@
     const dy = L.y - c.y;
     const sy = 1 + ((dy > 0 ? st.y : U.uBot.value) - 1) * k;
     L.set(c.x + (L.x - c.x) * (1 + (st.x - 1) * k), c.y + dy * sy, c.z + (L.z - c.z) * (1 + (st.z - 1) * k));
-    return L;
+    // 杵のへこみ（シェーダーの moDent と同じ式）と揺れ
+    const D = U.uDent.value, hq = Math.hypot(L.x - U.uHit.value.x, L.z - U.uHit.value.z) / D.y;
+    const rise = D.x >= 0 ? -D.x * Math.exp(-hq * hq * hq * hq) + D.x * 0.34 * Math.exp(-Math.pow((hq - 1.55) / 0.42, 2)) : -D.x * Math.exp(-Math.pow(hq, 1.35) * 1.5);
+    const uq = Math.max(0, Math.min(1, (L.y - c.y - 0.15) / 1.15));
+    L.y += rise * uq * uq * (3 - 2 * uq) * k;
+    return L.add(U.uShk.value);
   }
   function updateUniforms() {
     if (!U || !cubeGroup) return;
@@ -571,7 +630,7 @@
         if (p) { const v = [p.x, p.y, p.z][i >> 1]; face = (i % 2 === 0) ? v === 1 : v === -1; }
         return { m: m, visible: m.visible, face: face };
       });
-      const bmat = warpMat({ color: STAGES[stage].body[idx % STAGES[stage].body.length] }, false);
+      const bmat = warpMat({ color: STAGES[stage].body[idx % STAGES[stage].body.length] }, 'body');
       const bmesh = new T.Mesh(pieceGeo, bmat);
       bmesh.frustumCulled = false;
       mesh.add(bmesh);
@@ -579,7 +638,7 @@
       mats.forEach(function (e, i) {
         if (!e || !e.face) return;
         const color = e.m.color.getHex();
-        const pm = warpMat({ color: color, map: rimTex }, false);
+        const pm = warpMat({ color: color, map: rimTex }, 'patch');
         const pmesh = new T.Mesh(patchGeos[i], pm);
         pmesh.frustumCulled = false;
         mesh.add(pmesh);
@@ -648,6 +707,19 @@
     else puffTop *= Math.exp(-dt / 9);
     U.uSt.value.set(CFG.SIDE, CFG.TOP + puffShown, CFG.SIDE);
     U.uBot.value = CFG.BOTTOM;
+    // 中身の球は、立方体のあいだは小さくしておく（変わり始めに、立方体から飛び出して見えないように）
+    if (core) core.scale.setScalar(1.5 * (0.9 + (CFG.BALL * 0.955 - 0.9) * Math.max(0, Math.min(1, k))));
+    if (kine) {
+      // 杵がつく（つぶれた分だけ横へふくらむ。底は臼にのっているので動かない）
+      const topH = 1.5 * CFG.BALL * (CFG.TOP + puffShown);
+      kine.tick(now, dt, { center: U.uCenter.value, top: topH, k: Math.max(0, Math.min(1, k)), color: STAGES[stage].body[0] });
+      const q = kine.out.squash;
+      U.uSt.value.set(CFG.SIDE * (1 + q * 0.6), (CFG.TOP + puffShown) * (1 - q), CFG.SIDE * (1 + q * 0.6));
+      setPound(U, kine.out, U.uCenter.value.y + topH * (1 - q));
+      // カメラを、杵が見える位置へなめらかに引く
+      const v = Math.max(0, Math.min(1, k));
+      if (v !== viewK && applyView) { viewK = v; applyView(); }
+    }
 
     // もちっ（全体のバネ）
     const w = 2 * Math.PI * CFG.SPRING_HZ, z = CFG.DAMPING;
@@ -664,6 +736,43 @@
     }
     if (R) { sp[0] = sp[1] = sp[2] = 0; }
     cubeGroup.scale.set(baseScale.x * (1 + sp[0]), baseScale.y * (1 + sp[1]), baseScale.z * (1 + sp[2]));
+  }
+
+  /* ============================================ 杵が見えるようにカメラを合わせる == */
+  // index.html の placeCameraFor() が、いつもの位置にカメラを置いた直後に呼ぶ。
+  // お餅が「上は HEAD_ROOM、下は FOOT_ROOM をあけた範囲」に入るまで引いて、縦の位置をずらす。
+  // ずらし方はヘルプ表示と同じ setViewOffset なので、指の当たり判定もそのまま合う
+  let fitPts = null, _fv = null;
+  function fitCamera(cam, W, H, look) {
+    if (!on || !kine || viewK <= 0 || !W || !H) return;
+    if (!fitPts) {
+      fitPts = []; _fv = new T.Vector3();
+      const R = 1.5 * CFG.BALL;
+      for (let i = 0; i < 7; i++) for (let j = 0; j < 12; j++) {
+        const la = (i / 6 - 0.5) * Math.PI, lo = j / 12 * Math.PI * 2, y = Math.sin(la);
+        fitPts.push(new T.Vector3(Math.cos(la) * Math.cos(lo) * R * CFG.SIDE, y * R * (y > 0 ? CFG.TOP + 0.12 : CFG.BOTTOM), Math.cos(la) * Math.sin(lo) * R * CFG.SIDE));
+      }
+    }
+    const box = function () {
+      cam.updateMatrixWorld(true);
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      let y0 = 9, y1 = -9, x1 = 0;
+      fitPts.forEach(function (p) {
+        _fv.copy(p).project(cam);
+        y0 = Math.min(y0, _fv.y); y1 = Math.max(y1, _fv.y); x1 = Math.max(x1, Math.abs(_fv.x));
+      });
+      return { top: (1 - y1) / 2 * H, bot: (1 - y0) / 2 * H, half: x1 };
+    };
+    const lo = CFG.HEAD_ROOM * H, hi = (1 - CFG.FOOT_ROOM) * H;
+    let b = box(), s = 1;
+    for (let i = 0; i < 3; i++) {
+      const over = Math.max((b.bot - b.top) / (hi - lo), b.half / 0.86);
+      if (over <= 1.002) break;
+      s *= over; cam.position.multiplyScalar(over); cam.lookAt(look.x, look.y, look.z); b = box();
+    }
+    if (viewK < 1 && s > 1) { cam.position.multiplyScalar((1 + (s - 1) * viewK) / s); cam.lookAt(look.x, look.y, look.z); b = box(); }
+    const drop = (lo + hi) / 2 - (b.top + b.bot) / 2;
+    cam.setViewOffset(W, H, 0, -drop * viewK, W, H);
   }
 
   /* ===================================================== みょーん（糸） == */
@@ -817,7 +926,7 @@
     });
     if (!cands.length) return;
     const c = cands[Math.floor(Math.random() * cands.length)];
-    const mat = warpMat({ color: 0xfff1dc, emissive: 0x3a2410 }, false);
+    const mat = warpMat({ color: 0xfff1dc, emissive: 0x3a2410 }, 'body');
     const m = new T.Mesh(bubbleGeo, mat);
     m.frustumCulled = false;
     m.position.copy(c.local).multiplyScalar(CFG.PIECE_SIZE / 2);
@@ -907,7 +1016,7 @@
     U.uK.value = 0;
     U.uBall.value = 1.5 * CFG.BALL;
     // 切れ目から見える中身（キューブの子。お餅より少しだけ小さい）
-    core = new T.Mesh(coreGeo, warpMat({ color: STAGES[0].body[0] }, true));
+    core = new T.Mesh(coreGeo, warpMat({ color: STAGES[0].body[0] }, 'core'));
     core.scale.setScalar(1.5 * CFG.BALL * 0.955);
     core.frustumCulled = false;
     cubeGroup.add(core);
@@ -923,6 +1032,10 @@
     // 画面の札（始まりの一言・左上のお餅の名前）は出さない（ユーザーの判断。12/16）。
     // 出したくなったら buildDom(); showStage(false); と、els.say に moStart1〜3 を入れる処理を戻す
     SND.start();
+    viewK = 0;
+    kine = CFG.KINE && global.MochiKine && scene && camera && !reduced()
+      ? global.MochiKine.create(T, { scene: scene, camera: camera, onSnap: SND.snap }) : null;
+    updateUniforms();
     t0 = performance.now();
     lastNow = 0;
     raf = requestAnimationFrame(loop);
@@ -939,12 +1052,14 @@
     const kick = (cfg && cfg.layers && cfg.layers.length > 1) ? 1.25 : 1;
     if (!reduced()) {
       for (let i = 0; i < 3; i++) {
-        if (i === a) sv[i] -= CFG.SQUASH * kick * w;
-        else sv[i] += CFG.BULGE * kick * w;
+        if (i === a) sv[i] -= CFG.SQUASH * kick * w * (kine ? CFG.TURN_WOBBLE : 1);
+        else sv[i] += CFG.BULGE * kick * w * (kine ? CFG.TURN_WOBBLE : 1);
       }
     }
     spawnStrands(cfg);
     const next = Math.floor(moves / CFG.STAGE_MOVES) % STAGES.length;
+    // 杵でドン！ お餅の種類が変わる手は、2本同時の「大つき」
+    if (kine) kine.hit({ big: next !== stage, stage: next });
     if (next !== stage) {
       fromStage = stage; stage = next; fadeT0 = now;
       setToast(!!STAGES[stage].toast);
@@ -967,6 +1082,9 @@
     bubbles.forEach(removeBubble);
     bubbles = [];
     detach();
+    if (kine) { kine.dispose(); kine = null; }
+    if (U && U.uDent) { U.uDent.value.set(0, 0.6); U.uRip.value.set(9, 0); U.uShk.value.set(0, 0, 0); U.uHit.value.set(0, 0, 0, 0); }
+    if (wasOn && viewK > 0 && applyView) { viewK = 0; applyView(); }
     if (core) { if (core.parent) core.parent.remove(core); core.material.dispose(); core = null; }
     if (scene && prevSceneHook !== null) { scene.onBeforeRender = prevSceneHook; prevSceneHook = null; }
     if (wasOn && cubeGroup && baseScale) cubeGroup.scale.copy(baseScale);
@@ -985,6 +1103,8 @@
       uCenter: { value: new T.Vector3() }, uK: { value: 1 },
       uBall: { value: 1.5 * CFG.BALL }, uSt: { value: new T.Vector3(CFG.SIDE, CFG.TOP, CFG.SIDE) }, uBot: { value: CFG.BOTTOM }
     };
+    addPound(UU);
+    let rk = null;                           // 再生画面の杵
     if (!pieceGeo) pieceGeo = roundBox(CFG.PIECE_ROUND, CFG.PIECE_SIZE, 6);
     if (!coreGeo) coreGeo = new T.SphereGeometry(1, 40, 28);
     if (!rimTex) rimTex = buildRim();
@@ -992,23 +1112,39 @@
     return {
       CFG: CFG, STAGES: STAGES,
       pieceGeo: pieceGeo, coreGeo: coreGeo, rimTex: rimTex, toastTex: toastTex,   // 共有。再生画面を閉じても dispose しない
-      mat: function (params, isCore) { return warpMatWith(UU, params, isCore); },
+      mat: function (params, kind) { return warpMatWith(UU, params, kind); },
+      // 杵を用意する（再生画面の scene と camera を渡す）。動きを減らす設定なら出さない
+      addKine: function (sc, cam) {
+        if (CFG.KINE && global.MochiKine && !reduced()) rk = global.MochiKine.create(T, { scene: sc, camera: cam, onSnap: SND.snap });
+        return !!rk;
+      },
+      hit: function (big, stage) { if (rk) rk.hit({ big: big, stage: stage }); },
+      dispose: function () { if (rk) { rk.dispose(); rk = null; } },
       // 描く前に呼ぶ。group = キューブ全体の入れ物（再生画面の root）、k = 変形の度合い、puff = 焼き餅のふくらみ
-      update: function (group, k, puff) {
+      update: function (group, k, puff, now, dt, stage) {
         group.updateMatrixWorld(true);
         UU.uCube.value.copy(group.matrixWorld);
         UU.uCubeInv.value.copy(group.matrixWorld).invert();
         UU.uCenter.value.setFromMatrixPosition(group.matrixWorld);
         UU.uK.value = k;
         UU.uBall.value = 1.5 * CFG.BALL;
-        UU.uSt.value.set(CFG.SIDE, CFG.TOP + (puff || 0), CFG.SIDE);
+        const top = CFG.TOP + (puff || 0);
+        UU.uSt.value.set(CFG.SIDE, top, CFG.SIDE);
         UU.uBot.value = CFG.BOTTOM;
+        if (rk && now !== undefined) {
+          const topH = 1.5 * CFG.BALL * top;
+          rk.tick(now, dt, { center: UU.uCenter.value, top: topH, k: Math.max(0, Math.min(1, k)), color: STAGES[stage || 0].body[0] });
+          const q = rk.out.squash;
+          UU.uSt.value.set(CFG.SIDE * (1 + q * 0.6), top * (1 - q), CFG.SIDE * (1 + q * 0.6));
+          setPound(UU, rk.out, UU.uCenter.value.y + topH * (1 - q));
+        }
       }
     };
   }
 
   global.Mochi = {
     replayKit: replayKit,
+    fitCamera: fitCamera,
     init: init,
     start: start,
     turn: turn,
@@ -1019,6 +1155,8 @@
     text: tx,
     CFG: CFG,
     STAGES: STAGES,
+    // 確認用：開発ツールから、いまの3Dの部品を見る
+    _dbg: function () { return { scene: scene, camera: camera, cubeGroup: cubeGroup, cubies: cubies, kine: kine }; },
     _state: function () { return { on: on, moves: moves, stage: stage, k: U ? U.uK.value : 0, puff: puffShown, strands: strands.length, wobble: sp.slice() }; }
   };
 })(window);
