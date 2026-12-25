@@ -1572,11 +1572,12 @@
        この2行を消せば、入口ごと消えて今までどおりに戻る。 -->
   <script src="ranked-texts.js?v=20261014c"></script>
   <script src="ranked-fx.js?v=20261006b"></script>
-  <script src="ranked-replay.js?v=20261225a"></script>
+  <script src="ranked-replay.js?v=20261225b"></script>
   <!-- 12月の世界ランキング「真冬の停電モード」（回している間だけ明るい）。ranked.js より先に読む。
        この1行を消せば、停電モードの仕掛けがなくなる（その月はふつうのキューブで遊ぶことになる）。 -->
   <script src="blackout.js?v=20261118a"></script>
-  <script src="mochi.js?v=20261225a"></script>
+  <script src="mochi-kine.js?v=20261225b"></script>
+  <script src="mochi.js?v=20261225b"></script>
   <script src="ranked.js?v=20261225a"></script>
   <!-- お知らせ一覧をカード型に（最新はハイライト、過去は小さなカード）。
        この1行を消せば、元の文字だけの一覧に戻る。 -->
@@ -5232,6 +5233,8 @@
       cam.lookAt(CAMERA_LOOK_AT.x, CAMERA_LOOK_AT.y, CAMERA_LOOK_AT.z);
       if (dropPx > 0) cam.setViewOffset(W, H, 0, -dropPx, W, H);
       else cam.clearViewOffset();
+      // お餅キューブ（mochi.js）のあいだは、杵が見えるように少し引いて下へずらす（動いていなければ何もしない）
+      if (!helpViewActive && window.Mochi && window.Mochi.fitCamera) window.Mochi.fitCamera(cam, W, H, CAMERA_LOOK_AT);
     }
     applyCubeZoom = function() { placeCameraFor(camera, zoomOverride || cubeZoom); };
     // タップキューブの当たり判定用のカメラ。ランダムサイズモードで見た目が小さく(大きく)なっていても、
@@ -5739,7 +5742,8 @@
     // 1月の世界ランキング「お餅キューブ」（mochi.js）にも同じものを渡す。
     // 渡すだけでは何もしない（ranked.js が Mochi.start() したときだけ動く）。
     if (window.Mochi) {
-      Mochi.init({ THREE: THREE, scene: scene, camera: camera, cubeGroup: cubeGroup, cubies: cubies });
+      Mochi.init({ THREE: THREE, scene: scene, camera: camera, cubeGroup: cubeGroup, cubies: cubies,
+        applyView: function () { applyCubeZoom(); } });
     }
 
     // --- Rotation Logic ---

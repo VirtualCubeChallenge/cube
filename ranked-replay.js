@@ -177,7 +177,7 @@
     scene.add(root);
 
     const coreGeo = MO ? MO.pieceGeo : new THREE.BoxGeometry(0.98, 0.98, 0.98);
-    const coreMat = MO ? MO.mat({ color: MO.STAGES[0].body[0] }, false) : new THREE.MeshLambertMaterial({ color: COL[6] });
+    const coreMat = MO ? MO.mat({ color: MO.STAGES[0].body[0] }, 'body') : new THREE.MeshLambertMaterial({ color: COL[6] });
     const cores = [];
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
       const m = new THREE.Mesh(coreGeo, coreMat);
@@ -189,12 +189,12 @@
     // お餅のときは、ステッカーを細かく分割して（お餅のふくらみに沿って曲がるように）、ふちの模様をつける
     const stGeo = MO ? new THREE.PlaneGeometry(MO.CFG.STICKER, MO.CFG.STICKER, 8, 8) : new THREE.PlaneGeometry(0.93, 0.93);   // 黒い縁が細く見える大きさ
     const mats = COL.slice(0, 6).map(function (c) {
-      return MO ? MO.mat({ color: c, map: MO.rimTex, side: THREE.DoubleSide }, false) : new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
+      return MO ? MO.mat({ color: c, map: MO.rimTex, side: THREE.DoubleSide }, 'patch') : new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
     });
     // お餅の切れ目から見える中身
     let moCore = null;
     if (MO) {
-      moCore = new THREE.Mesh(MO.coreGeo, MO.mat({ color: new THREE.Color(MO.STAGES[0].body[0]).multiplyScalar(MO.CFG.CORE_SHADE) }, true));
+      moCore = new THREE.Mesh(MO.coreGeo, MO.mat({ color: new THREE.Color(MO.STAGES[0].body[0]).multiplyScalar(MO.CFG.CORE_SHADE) }, 'core'));
       moCore.scale.setScalar(1.5 * MO.CFG.BALL * 0.955);
       moCore.frustumCulled = false;
       root.add(moCore);
@@ -263,16 +263,19 @@
 
     /* ---- お餅キューブ（MO があるときだけ） ----
        ・開いたとき、立方体から「もっちーん」とお餅に変わる
-       ・1手ごとに「もちっ」とつぶれて「ぷるん」と戻る
+       ・1手ごとに杵がドン！とつく（mochi-kine.js）。戻す（◀）ときと、つまみで飛ぶときはつかない
        ・何手目かで、ゲームと同じお餅に変わる（白餅 → 焼き餅 → よもぎ餅 → 紅白餅 → ネオン餅。18手ごと）
        ・焼き餅のあいだは焼き目と、てっぺんのふくらみ */
     const moSp = [0, 0, 0], moSv = [0, 0, 0];
     let moT0 = performance.now(), moLast = 0, moStage = -1, moPuff = 0, moPuffShown = 0, moMoves = 0;
     const moTmp = MO ? new THREE.Color() : null;
     function moReduced() { return !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    // 杵と臼が入るように、少し引いて、上をあける
+    const moKine = MO ? MO.addKine(scene, camera) : false;
+    if (moKine) { camera.position.set(0, 2.6, 15.2); camera.lookAt(0, 0.78, 0); }
     function moKick(axis, nLayers) {
       if (moReduced()) return;
-      const C = MO.CFG, w = 2 * Math.PI * C.SPRING_HZ, kick = nLayers > 1 ? 1.25 : 1;
+      const C = MO.CFG, w = 2 * Math.PI * C.SPRING_HZ, kick = (nLayers > 1 ? 1.25 : 1) * (moKine ? C.TURN_WOBBLE : 1);
       for (let i = 0; i < 3; i++) moSv[i] += (i === axis ? -C.SQUASH : C.BULGE) * kick * w;
     }
     function moSetStage(st) {
@@ -319,8 +322,9 @@
       }
       for (let a = 0; a < 3; a++) if (Math.abs(moSp[a]) > 0.0005 || Math.abs(moSv[a]) > 0.005) moving = true;
       root.scale.set(1 + moSp[0], 1 + moSp[1], 1 + moSp[2]);
-      MO.update(root, k, moPuffShown);
-      return moving;
+      if (moCore) moCore.scale.setScalar(1.5 * (0.9 + (C.BALL * 0.955 - 0.9) * Math.max(0, Math.min(1, k))));
+      MO.update(root, k, moPuffShown, now, dt, Math.max(0, moStage));
+      return moving || moKine;
     }
     if (MO) { moSetMoves(0); MO.update(root, 0, 0); }
 
@@ -369,6 +373,12 @@
       resetView: function () { spin = null; ori.identity(); applyOri(); },
       setModel: setModel, turn: turn, finishAnim: finishAnim, resize: resize, busy: function () { return !!anim; },
       setMoves: function (k) { if (MO) moSetMoves(k); },
+      // k 手目を回した：杵でつく（18手ごとの、お餅が変わる手は2本同時の大つき）
+      pound: function (k) {
+        if (!moKine) return;
+        const M = MO.CFG.STAGE_MOVES;
+        MO.hit(k > 0 && k % M === 0, Math.floor(k / M) % MO.STAGES.length);
+      },
       dispose: function () {
         alive = false;
         cancelAnimationFrame(raf);
@@ -376,6 +386,7 @@
         if (!MO) coreGeo.dispose();
         stGeo.dispose(); coreMat.dispose(); mats.forEach(function (m) { m.dispose(); });
         if (moCore) moCore.material.dispose();
+        if (MO) MO.dispose();
         renderer.dispose();
         try { renderer.forceContextLoss(); } catch (e) {}
       }
@@ -533,7 +544,7 @@
         const m = c.moves[c.i];
         c.i++;
         show();
-        if (c.view) { c.view.turn(m[0], m[1], m[2], ms || 170); c.view.setMoves(c.i); }
+        if (c.view) { c.view.turn(m[0], m[1], m[2], ms || 170); c.view.setMoves(c.i); c.view.pound(c.i); }
       } else if (d < 0 && c.i > 0) {
         c.i--;
         const m = c.moves[c.i];
